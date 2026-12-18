@@ -1,9 +1,13 @@
+import math
 import os
 import re
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from gliner import GLiNER
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
@@ -41,6 +45,23 @@ app = FastAPI(
     description="Shared zero-shot NER extraction service, reusable across apps.",
     lifespan=lifespan,
 )
+
+
+def _json_safe(value):
+    # Python's JSON parser accepts NaN/Infinity, which Starlette's JSONResponse cannot encode.
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_request: Request, exc: RequestValidationError):
+    detail = _json_safe(jsonable_encoder(exc.errors()))
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 def _clean_labels(labels: list[str] | None) -> list[str] | None:

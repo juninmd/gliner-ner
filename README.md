@@ -158,7 +158,7 @@ curl -s localhost:8080/extract/batch \
 
 | Status | When |
 |---|---|
-| `422` | Pydantic validation failed: empty text, text over the limit, more than `GLINER_MAX_BATCH_SIZE` items, repeated `items[].id`, missing `id`/`text`, too many or too long `labels`, or a `threshold` outside 0–1 |
+| `422` | Pydantic validation failed: empty or blank text, text over the limit, more than `GLINER_MAX_BATCH_SIZE` items, repeated `items[].id`, missing `id`/`text`, too many or too long `labels`, or a `threshold` that is non-finite (`NaN`/`Infinity`) or outside 0–1 |
 | `503` | An extraction handler ran while the global model was `None`; body is `{"detail": "Model not loaded yet"}` |
 | `500` | Anything raised inside GLiNER during prediction; FastAPI's default error response |
 
