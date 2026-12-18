@@ -180,3 +180,19 @@ def test_zero_threshold_is_kept(client, fake_model):
     res = client.post("/extract", json={"text": "Lula", "threshold": 0})
     assert res.status_code == 200
     assert fake_model.inference.call_args.kwargs["threshold"] == 0
+
+
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        ("/extract", '{"text": "Lula", "threshold": NaN}'),
+        ("/extract", '{"text": "Lula", "threshold": Infinity}'),
+        ("/extract/batch", '{"items": [{"id": "a", "text": "Lula"}], "threshold": -Infinity}'),
+    ],
+)
+def test_non_finite_threshold_is_rejected_with_json_422(client, fake_model, url, body):
+    # Python's parser accepts these tokens; the 422 error payload must still serialize as JSON.
+    res = client.post(url, content=body, headers={"content-type": "application/json"})
+    assert res.status_code == 422
+    assert res.json()["detail"][0]["loc"] == ["body", "threshold"]
+    fake_model.inference.assert_not_called()
