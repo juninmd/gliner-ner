@@ -174,6 +174,7 @@ All variables are read **once, at module import time**. Changing them requires r
 | `GLINER_MAX_TEXT_LENGTH` | `5000` | Maximum characters per text, also enforced by Pydantic |
 | `GLINER_MAX_BATCH_SIZE` | `50` | Maximum number of items in `/extract/batch` |
 | `GLINER_MAX_LABELS` | `50` | Maximum number of labels per request |
+| `GLINER_INFERENCE_BATCH_SIZE` | `8` | Number of text windows processed per GLiNER inference minibatch |
 
 ## Model lifecycle
 
@@ -195,15 +196,20 @@ pyproject.toml / uv.lock   dependencies, Python requirement, ruff config
 Request flow:
 
 ```text
-POST /extract
+POST /extract or POST /extract/batch
    │
    ├── Pydantic validates text / labels / threshold   (422 on failure)
    ├── _require_model()                               (503 if model is None)
-   ├── model.predict_entities(text, labels, threshold)
-   └── map each result to Entity(text, label, score, start, end)
+   ├── _windows() splits long texts into overlapping token windows
+   ├── one model.inference(pieces, labels, threshold=..., batch_size=...)
+   │   call over every window of every item
+   └── map local offsets back to the original text, deduplicate overlapping
+       spans (keep the highest score), map to Entity(text, label, score, start, end)
 ```
 
 `labels` is resolved with `labels or DEFAULT_LABELS`, so an empty array behaves like an omitted field. `threshold` is resolved with an explicit `is not None` check, so `0` is a valid threshold rather than falling back to the default.
+
+Texts up to `CHUNK_WORDS` (200) tokens are sent as one window. Longer texts are split into overlapping windows of at most 200 tokens with a 30-token overlap (`CHUNK_OVERLAP`), because GLiNER silently drops tokens past its `max_len`; all windows in a request are sent in one batched `model.inference` call using `GLINER_INFERENCE_BATCH_SIZE`. Local offsets are shifted back to the original text, and if two overlapping windows find the same `(start, end, label)` span, only the highest-scoring copy is returned.
 
 Both endpoints are declared as regular `def` functions, so FastAPI runs them in its threadpool instead of blocking the event loop. The model instance itself is a single global object shared by those calls.
 
@@ -215,7 +221,7 @@ uv run ruff check .
 PYTHONPATH=src uv run pytest
 ```
 
-Ruff is configured with `line-length = 100`. The test suite uses `fastapi.testclient.TestClient` and monkeypatches `main.GLiNER.from_pretrained`, so it never downloads weights or touches the network. It covers `/health`, `/extract`, `/extract/batch`, the tested 422 cases (empty text, oversized batch) and the 503 path.
+Ruff is configured with `line-length = 100`. The test suite uses `fastapi.testclient.TestClient` and monkeypatches `main.GLiNER.from_pretrained`, so it never downloads weights or touches the network. It covers `/health`, `/extract`, `/extract/batch`, default labels and threshold handling, threshold validation including non-finite JSON numbers, text and label limits, blank text rejection, duplicate batch IDs, the single batched inference call, long-text windowing with overlap deduplication, and the 503 path.
 
 CI runs the same checks with locked dependencies:
 
@@ -255,6 +261,7 @@ uv run --frozen pytest -q
 - **One model, fixed at startup.** Switching models requires a restart; there is no reload endpoint.
 - **Environment is read at import.** `GLINER_*` changes need a process restart.
 - **Free-form labels.** There is no label registry or normalization; spelling variants are different labels to the model.
+- **Windowing is token-based.** Windows are 200 tokens with a 30-token overlap; an entity longer than the overlap that crosses a window boundary can be truncated.
 - **Synchronous prediction.** Requests are handled in the threadpool, but there is no queue, batching across requests, timeout or cancellation.
 - **No persistence.** Nothing is stored: no request log, no entity table, no cache of results.
 - **Image availability is not documented.** The Docker workflow builds and pushes an image, but no pullable tag is referenced anywhere in the repository.
