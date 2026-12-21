@@ -249,12 +249,12 @@ uv run --frozen pytest -q
 ## Screenshots
 
 > [!NOTE]
-> **Illustrative mockups.** The screens below were rendered from HTML with fictitious data (Playwright). They are not captures of a real installation.
+> **Real local response.** The `/extract` screenshot below was captured from a local run against `urchade/gliner_multi-v2.1` on 2026-12-21; the request, entities, scores and timing are the actual response from that run. The hero banner at the top is illustrative.
 
 <p align="center">
-  <img src="docs/readme/extract.png" alt="Extraction response — illustrative mockup with fictitious data" width="100%">
+  <img src="docs/readme/extract.png" alt="Extraction response from a real local run" width="100%">
   <br>
-  <sub>Extraction response — fictitious data.</sub>
+  <sub>Real POST /extract response from a local run against urchade/gliner_multi-v2.1 (2026-12-21).</sub>
 </p>
 
 
