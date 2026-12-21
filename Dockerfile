@@ -18,8 +18,15 @@ ENV PYTHONPATH=/app/src \
     PYTHONUNBUFFERED=1 \
     PATH=/app/.venv/bin:$PATH
 
+RUN groupadd --system app \
+    && useradd --system --gid app --home-dir /app --no-create-home app \
+    && mkdir -p /tmp/hf-cache \
+    && chown app:app /tmp/hf-cache
+
 COPY --from=build /app/.venv /app/.venv
 COPY src/ src/
+
+USER app
 
 EXPOSE 8080
 

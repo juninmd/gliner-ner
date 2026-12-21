@@ -47,7 +47,7 @@ docker build -t gliner-ner .
 docker run --rm -p 8080:8080 gliner-ner
 ```
 
-The image is based on `python:3.12-slim`, installs dependencies with `uv sync --frozen --no-dev --no-editable`, and runs uvicorn on `0.0.0.0:8080`.
+The image is based on `python:3.12-slim`, installs dependencies with `uv sync --frozen --no-dev --no-editable`, and runs uvicorn on `0.0.0.0:8080` as a non-root user.
 
 Inside the image, `HF_HOME` points to `/tmp/hf-cache`, which is **not** a volume: rebuilding or recreating the container downloads the model again. To persist the cache (example):
 
