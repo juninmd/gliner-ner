@@ -55,6 +55,8 @@ Inside the image, `HF_HOME` points to `/tmp/hf-cache`, which is **not** a volume
 docker run --rm -p 8080:8080 -e HF_HOME=/cache -v gliner-hf:/cache gliner-ner
 ```
 
+Pushes to `main` also publish the image with `docker.yml` to `ghcr.io/juninmd/gliner-ner-app` (tags `latest` and the full commit SHA).
+
 ## API
 
 | Method | Path | Purpose |
@@ -237,8 +239,10 @@ uv run --frozen pytest -q
 |---|---|---|
 | `build.yml` | pull request to `main`/`master` | `uv sync --locked`, `ruff check`, `pytest -q` |
 | `validate.yml` | PR and push on `main` | Shared validation from `juninmd/base-actions` |
-| `docker.yml` | push on `main`, manual | Reusable Docker build/push workflow with `packages: write` |
-| `security.yml` | push on `main`, weekly cron | Shared security scan |
+| `docker.yml` | push on `main`, manual | Reusable Docker build/push to `ghcr.io/juninmd/gliner-ner-app` with `packages: write` |
+| `security.yml` | push on `main`, manual | Shared security scan from `juninmd/base-actions` |
+| `sast.yml` | pull request, push on `main`, manual | Shared SAST from `juninmd/base-actions` (TruffleHog, Trivy, Semgrep, zizmor) |
+| `comments-scan.yml` | issue/PR comments and reviews, manual | Shared secret scan of issues, PRs and comments from `juninmd/base-actions` |
 
 `build.yml` only runs on pull requests, not on pushes to `main`.
 
@@ -264,7 +268,6 @@ uv run --frozen pytest -q
 - **Windowing is token-based.** Windows are 200 tokens with a 30-token overlap; an entity longer than the overlap that crosses a window boundary can be truncated.
 - **Synchronous prediction.** Requests are handled in the threadpool, but there is no queue, batching across requests, timeout or cancellation.
 - **No persistence.** Nothing is stored: no request log, no entity table, no cache of results.
-- **Image availability is not documented.** The Docker workflow builds and pushes an image, but no pullable tag is referenced anywhere in the repository.
 - **No test for model quality.** Tests mock the model; they verify the HTTP contract, not extraction accuracy.
 
 ## License
