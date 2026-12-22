@@ -47,13 +47,15 @@ docker build -t gliner-ner .
 docker run --rm -p 8080:8080 gliner-ner
 ```
 
-The image is based on `python:3.12-slim`, installs dependencies with `uv sync --frozen --no-dev --no-editable`, and runs uvicorn on `0.0.0.0:8080`.
+The image is based on `python:3.12-slim`, installs dependencies with `uv sync --frozen --no-dev --no-editable`, and runs uvicorn on `0.0.0.0:8080` as a non-root user.
 
 Inside the image, `HF_HOME` points to `/tmp/hf-cache`, which is **not** a volume: rebuilding or recreating the container downloads the model again. To persist the cache (example):
 
 ```bash
 docker run --rm -p 8080:8080 -e HF_HOME=/cache -v gliner-hf:/cache gliner-ner
 ```
+
+Pushes to `main` also publish the image with `docker.yml` to `ghcr.io/juninmd/gliner-ner-app` (tags `latest` and the full commit SHA).
 
 ## API
 
@@ -237,20 +239,22 @@ uv run --frozen pytest -q
 |---|---|---|
 | `build.yml` | pull request to `main`/`master` | `uv sync --locked`, `ruff check`, `pytest -q` |
 | `validate.yml` | PR and push on `main` | Shared validation from `juninmd/base-actions` |
-| `docker.yml` | push on `main`, manual | Reusable Docker build/push workflow with `packages: write` |
-| `security.yml` | push on `main`, weekly cron | Shared security scan |
+| `docker.yml` | push on `main`, manual | Reusable Docker build/push to `ghcr.io/juninmd/gliner-ner-app` with `packages: write` |
+| `security.yml` | push on `main`, manual | Shared security scan from `juninmd/base-actions` |
+| `sast.yml` | pull request, push on `main`, manual | Shared SAST from `juninmd/base-actions` (TruffleHog, Trivy, Semgrep, zizmor) |
+| `comments-scan.yml` | issue/PR comments and reviews, manual | Shared secret scan of issues, PRs and comments from `juninmd/base-actions` |
 
 `build.yml` only runs on pull requests, not on pushes to `main`.
 
 ## Screenshots
 
 > [!NOTE]
-> **Illustrative mockups.** The screens below were rendered from HTML with fictitious data (Playwright). They are not captures of a real installation.
+> **Real local response.** The `/extract` screenshot below was captured from a local run against `urchade/gliner_multi-v2.1` on 2026-12-21; the request, entities, scores and timing are the actual response from that run. The hero banner at the top is illustrative.
 
 <p align="center">
-  <img src="docs/readme/extract.png" alt="Extraction response — illustrative mockup with fictitious data" width="100%">
+  <img src="docs/readme/extract.png" alt="Extraction response from a real local run" width="100%">
   <br>
-  <sub>Extraction response — fictitious data.</sub>
+  <sub>Real POST /extract response from a local run against urchade/gliner_multi-v2.1 (2026-12-21).</sub>
 </p>
 
 
@@ -264,7 +268,6 @@ uv run --frozen pytest -q
 - **Windowing is token-based.** Windows are 200 tokens with a 30-token overlap; an entity longer than the overlap that crosses a window boundary can be truncated.
 - **Synchronous prediction.** Requests are handled in the threadpool, but there is no queue, batching across requests, timeout or cancellation.
 - **No persistence.** Nothing is stored: no request log, no entity table, no cache of results.
-- **Image availability is not documented.** The Docker workflow builds and pushes an image, but no pullable tag is referenced anywhere in the repository.
 - **No test for model quality.** Tests mock the model; they verify the HTTP contract, not extraction accuracy.
 
 ## License

@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   docker:
     permissions:
@@ -12,6 +15,8 @@ jobs:
       packages: write
     uses: juninmd/base-actions/.github/workflows/reusable-docker-build.yml@main
     with:
-      image-name: ${{ github.repository }}
+      # gliner-ner is a local-push package not linked to this repo; GITHUB_TOKEN
+      # gets permission_denied: read_package, so publish under a repo-linked name.
+      image-name: ${{ github.repository }}-app
     secrets:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
