@@ -15,7 +15,8 @@ Built on [GLiNER](https://github.com/urchade/GLiNER) and FastAPI. One process lo
 - Returns character offsets (`start`, `end`), the matched text, the label and the model score for every entity.
 - Accepts batches of up to `GLINER_MAX_BATCH_SIZE` texts (50 by default) and returns results keyed by caller-provided IDs.
 - Enforces per-text length, batch size and threshold bounds with Pydantic validation.
-- Exposes `/health` that reports whether the model is loaded.
+- Caches extraction results in a bounded in-process LRU so repeated texts skip inference.
+- Exposes `/health` that reports whether the model is loaded and `/cache/stats` with cache counters.
 
 ## Requirements
 
@@ -64,6 +65,7 @@ Pushes to `main` also publish the image with `docker.yml` to `ghcr.io/juninmd/gl
 | `GET` | `/health` | Model status and configured model ID |
 | `POST` | `/extract` | Extract entities from one text |
 | `POST` | `/extract/batch` | Extract entities from up to `GLINER_MAX_BATCH_SIZE` texts |
+| `GET` | `/cache/stats` | Result cache configuration and hit/miss counters |
 
 FastAPI's default interactive docs are available at `/docs` and the schema at `/openapi.json`.
 
@@ -156,6 +158,24 @@ curl -s localhost:8080/extract/batch \
 
 `results` is a dictionary keyed by `items[].id`. Repeated IDs are rejected with `422` so no result is silently overwritten.
 
+### Result cache
+
+`GET /extract` and `POST /extract/batch` share a bounded in-process LRU cache of size `GLINER_CACHE_SIZE` (256 by default). The key is the exact text plus the resolved labels list and effective threshold, so changing labels or threshold never returns a stale result. Repeated texts within one batch are inferred once and fanned out to every matching item; cached items in a mixed batch are not sent to the model. `GLINER_CACHE_SIZE=0` disables the cache. The cache clears and its counters reset on startup and shutdown.
+
+### `GET /cache/stats`
+
+```json
+{
+  "enabled": true,
+  "size": 1,
+  "max_size": 256,
+  "hits": 1,
+  "misses": 1
+}
+```
+
+`size` is the current number of cached entries, `max_size` is `GLINER_CACHE_SIZE`, and `hits`/`misses` count unique cache lookups since startup. With caching disabled, `enabled` is `false` and the counters stay at zero.
+
 ### Errors
 
 | Status | When |
@@ -177,6 +197,7 @@ All variables are read **once, at module import time**. Changing them requires r
 | `GLINER_MAX_BATCH_SIZE` | `50` | Maximum number of items in `/extract/batch` |
 | `GLINER_MAX_LABELS` | `50` | Maximum number of labels per request |
 | `GLINER_INFERENCE_BATCH_SIZE` | `8` | Number of text windows processed per GLiNER inference minibatch |
+| `GLINER_CACHE_SIZE` | `256` | Maximum cached extraction results in memory; `0` disables the cache |
 
 ## Model lifecycle
 
@@ -189,8 +210,10 @@ All variables are read **once, at module import time**. Changing them requires r
 
 ```text
 src/gliner_ner/main.py     FastAPI app, Pydantic schemas, endpoints, lifespan
+src/gliner_ner/cache.py    bounded thread-safe LRU result cache
 src/gliner_ner/__init__.py empty package marker
 tests/test_main.py         pytest suite with a mocked model
+tests/test_cache.py        cache hit, eviction, deduplication and stats tests
 Dockerfile                 python:3.12-slim + uv + uvicorn on 8080
 pyproject.toml / uv.lock   dependencies, Python requirement, ruff config
 ```
