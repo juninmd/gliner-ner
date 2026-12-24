@@ -12,6 +12,8 @@ from fastapi.responses import JSONResponse
 from gliner import GLiNER
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
+from gliner_ner.cache import LRUCache, is_miss
+
 MODEL_NAME = os.environ.get("GLINER_MODEL", "urchade/gliner_multi-v2.1")
 DEFAULT_LABELS = [
     l.strip()
@@ -24,6 +26,7 @@ MAX_BATCH_SIZE = int(os.environ.get("GLINER_MAX_BATCH_SIZE", "50"))
 MAX_LABELS = int(os.environ.get("GLINER_MAX_LABELS", "50"))
 MAX_LABEL_LENGTH = 100
 INFERENCE_BATCH_SIZE = int(os.environ.get("GLINER_INFERENCE_BATCH_SIZE", "8"))
+CACHE_SIZE = int(os.environ.get("GLINER_CACHE_SIZE", "256"))
 # GLiNER silently drops every word past its max_len (384); long texts are read in windows
 # well under it (subword tokens and labels also count), overlapping so no entity is cut.
 CHUNK_WORDS = 200
@@ -31,13 +34,16 @@ CHUNK_OVERLAP = 30
 _WORD = re.compile(r"\w+(?:[-_]\w+)*|\S")  # same word splitter GLiNER uses
 
 _model: GLiNER | None = None
+_cache = LRUCache(CACHE_SIZE)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _model
     _model = GLiNER.from_pretrained(MODEL_NAME)
+    _cache.clear()
     yield
+    _cache.clear()
     _model = None
 
 
@@ -146,6 +152,42 @@ def _entities(raw: list[dict]) -> list[Entity]:
     ]
 
 
+def _cache_key(
+    text: str, labels: list[str] | None, threshold: float | None
+) -> tuple[str, tuple[str, ...], float]:
+    return (
+        text,
+        tuple(labels or DEFAULT_LABELS),
+        threshold if threshold is not None else DEFAULT_THRESHOLD,
+    )
+
+
+def _run_cached(
+    model: GLiNER, texts: list[str], labels: list[str] | None, threshold: float | None
+) -> list[list[Entity]]:
+    """Serve repeated texts from the cache; infer every miss in one batched call."""
+    keys = [_cache_key(text, labels, threshold) for text in texts]
+    positions: dict[tuple, list[int]] = {}
+    for index, key in enumerate(keys):
+        positions.setdefault(key, []).append(index)
+    results: list[list[Entity]] = [[] for _ in texts]
+    pending: list[tuple] = []
+    for key, indexes in positions.items():
+        cached = _cache.get(key)
+        if is_miss(cached):
+            pending.append(key)
+        else:
+            for index in indexes:
+                results[index] = [entity.model_copy() for entity in cached]
+    if pending:
+        inferred = _run_batch(model, [key[0] for key in pending], labels, threshold)
+        for key, entities in zip(pending, inferred, strict=True):
+            _cache.set(key, tuple(entities))
+            for index in positions[key]:
+                results[index] = [entity.model_copy() for entity in entities]
+    return results
+
+
 def _windows(text: str) -> list[tuple[int, str]]:
     """(offset, piece) windows of at most CHUNK_WORDS words covering the whole text."""
     spans = [m.span() for m in _WORD.finditer(text)]
@@ -199,17 +241,22 @@ def health():
     return {"status": "ok" if _model is not None else "loading", "model": MODEL_NAME}
 
 
+@app.get("/cache/stats")
+def cache_stats():
+    return {"enabled": _cache.maxsize > 0, **_cache.stats()}
+
+
 @app.post("/extract", response_model=ExtractResponse)
 def extract(req: ExtractRequest):
     model = _require_model()
-    [entities] = _run_batch(model, [req.text], req.labels, req.threshold)
+    [entities] = _run_cached(model, [req.text], req.labels, req.threshold)
     return ExtractResponse(entities=entities)
 
 
 @app.post("/extract/batch", response_model=BatchExtractResponse)
 def extract_batch(req: BatchExtractRequest):
     model = _require_model()
-    entities = _run_batch(model, [item.text for item in req.items], req.labels, req.threshold)
+    entities = _run_cached(model, [item.text for item in req.items], req.labels, req.threshold)
     return BatchExtractResponse(
         results={item.id: found for item, found in zip(req.items, entities, strict=True)}
     )
