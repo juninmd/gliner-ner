@@ -205,13 +205,13 @@ POST /extract or POST /extract/batch
    ├── _windows() splits long texts into overlapping token windows
    ├── one model.inference(pieces, labels, threshold=..., batch_size=...)
    │   call over every window of every item
-   └── map local offsets back to the original text, deduplicate overlapping
-       spans (keep the highest score), map to Entity(text, label, score, start, end)
+   └── _merge() maps local offsets back to the original text, keeps one of any
+       overlapping spans, maps to Entity(text, label, score, start, end)
 ```
 
 `labels` is resolved with `labels or DEFAULT_LABELS`, so an empty array behaves like an omitted field. `threshold` is resolved with an explicit `is not None` check, so `0` is a valid threshold rather than falling back to the default.
 
-Texts up to `CHUNK_WORDS` (200) tokens are sent as one window. Longer texts are split into overlapping windows of at most 200 tokens with a 30-token overlap (`CHUNK_OVERLAP`), because GLiNER silently drops tokens past its `max_len`; all windows in a request are sent in one batched `model.inference` call using `GLINER_INFERENCE_BATCH_SIZE`. Local offsets are shifted back to the original text, and if two overlapping windows find the same `(start, end, label)` span, only the highest-scoring copy is returned.
+Texts up to `CHUNK_WORDS` (200) tokens are sent as one window. Longer texts are split into overlapping windows of at most 200 tokens with a 30-token overlap (`CHUNK_OVERLAP`), because GLiNER silently drops tokens past its `max_len`; all windows in a request are sent in one batched `model.inference` call using `GLINER_INFERENCE_BATCH_SIZE`. Local offsets are shifted back to the original text. Where two windows report overlapping spans, one is kept: a span read whole wins over one cut by a window edge, then the higher score wins. The result has no overlapping spans, same as GLiNER's default for a single window.
 
 Both endpoints are declared as regular `def` functions, so FastAPI runs them in its threadpool instead of blocking the event loop. The model instance itself is a single global object shared by those calls.
 
