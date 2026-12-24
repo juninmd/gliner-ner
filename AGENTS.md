@@ -30,7 +30,7 @@ gliner-ner: a zero-shot named-entity extraction HTTP service on GLiNER and FastA
 ## Gotchas
 - **Model download:** the first start downloads the model from Hugging Face. Set `HF_HOME` to a persistent volume, because the image uses `/tmp/hf-cache`, which is not a volume
 - **Mocked tests:** `tests/test_main.py` asserts the response shape only. Scores in the README (`0.98`) are fixture values, not benchmarks
-- **Env vars:** `GLINER_MODEL`, `GLINER_DEFAULT_LABELS`, `GLINER_DEFAULT_THRESHOLD`, `GLINER_MAX_TEXT_LENGTH`, `GLINER_MAX_LABELS`, `GLINER_MAX_BATCH_SIZE` (50), `GLINER_INFERENCE_BATCH_SIZE`
+- **Env vars:** `GLINER_MODEL`, `GLINER_DEFAULT_LABELS`, `GLINER_DEFAULT_THRESHOLD`, `GLINER_MAX_TEXT_LENGTH`, `GLINER_MAX_LABELS`, `GLINER_MAX_BATCH_SIZE` (50), `GLINER_INFERENCE_BATCH_SIZE`, `GLINER_CACHE_SIZE`
 - **Offsets:** `start` and `end` are character offsets into the submitted text
 
 <!-- base-actions-main-policy -->
