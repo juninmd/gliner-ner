@@ -160,7 +160,7 @@ curl -s localhost:8080/extract/batch \
 
 ### Result cache
 
-`GET /extract` and `POST /extract/batch` share a bounded in-process LRU cache of size `GLINER_CACHE_SIZE` (256 by default). The key is the exact text plus the resolved labels list and effective threshold, so changing labels or threshold never returns a stale result. Repeated texts within one batch are inferred once and fanned out to every matching item; cached items in a mixed batch are not sent to the model. `GLINER_CACHE_SIZE=0` disables the cache. The cache clears and its counters reset on startup and shutdown.
+`POST /extract` and `POST /extract/batch` share a bounded in-process LRU cache of size `GLINER_CACHE_SIZE` (256 by default). The key is the exact text plus the resolved labels list and effective threshold, so changing labels or threshold never returns a stale result. Repeated texts within one batch are inferred once and fanned out to every matching item; cached items in a mixed batch are not sent to the model. `GLINER_CACHE_SIZE=0` disables the cache. The cache clears and its counters reset on startup and shutdown.
 
 ### `GET /cache/stats`
 
@@ -290,7 +290,7 @@ uv run --frozen pytest -q
 - **Free-form labels.** There is no label registry or normalization; spelling variants are different labels to the model.
 - **Windowing is token-based.** Windows are 200 tokens with a 30-token overlap; an entity longer than the overlap that crosses a window boundary can be truncated.
 - **Synchronous prediction.** Requests are handled in the threadpool, but there is no queue, batching across requests, timeout or cancellation.
-- **No persistence.** Nothing is stored: no request log, no entity table, no cache of results.
+- **No persistence.** Nothing is written to disk: no request log and no entity table. The result cache keeps submitted texts and entities in memory until they are evicted or the process stops; set `GLINER_CACHE_SIZE=0` when that is not acceptable.
 - **No test for model quality.** Tests mock the model; they verify the HTTP contract, not extraction accuracy.
 
 ## License
