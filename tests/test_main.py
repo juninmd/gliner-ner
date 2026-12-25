@@ -1,3 +1,4 @@
+import re
 from unittest.mock import MagicMock
 
 import pytest
@@ -160,6 +161,55 @@ def test_entity_in_window_overlap_is_reported_once(client, fake_model):
     assert results["b"] == [
         {"text": "Maria", "label": "pessoa", "score": 0.9, "start": 0, "end": 5}
     ]
+
+
+def _find_names(texts, *_a, **_k):
+    # Fake model: longest name it can read in each window; a cut name scores higher than the whole.
+    names = [("Maria da Silva", "pessoa", 0.8), ("Maria", "pessoa", 0.95), ("Silva", "local", 0.9)]
+    out = []
+    for t in texts:
+        name, label, score = next((n for n in names if n[0] in t), (None, "", 0))
+        i = t.find(name) if name else 0
+        span = {
+            "text": name,
+            "label": label,
+            "score": score,
+            "start": i,
+            "end": i + len(name or ""),
+        }
+        out.append([span] if name else [])
+    return out
+
+
+@pytest.mark.parametrize(
+    "first_word",
+    [
+        main.CHUNK_WORDS - 1,  # the first window ends right after "Maria"
+        main.CHUNK_WORDS - main.CHUNK_OVERLAP - 2,  # the second window starts at "Silva"
+    ],
+)
+def test_entity_cut_by_a_window_edge_is_reported_whole_and_once(client, fake_model, first_word):
+    words = ["ab"] * 400
+    words[first_word : first_word + 3] = ["Maria", "da", "Silva"]
+    fake_model.inference.side_effect = _find_names
+    res = client.post("/extract", json={"text": " ".join(words)})
+    assert [(e["text"], e["label"]) for e in res.json()["entities"]] == [
+        ("Maria da Silva", "pessoa")
+    ]
+
+
+def test_neighbouring_entities_from_different_windows_are_all_kept(client, fake_model):
+    words = ["ab"] * 400
+    words[10], words[main.CHUNK_WORDS - 5], words[390] = "Maria", "Maria", "Maria"
+    fake_model.inference.side_effect = lambda texts, *_a, **_k: [
+        [
+            {"text": "Maria", "label": "pessoa", "score": 0.9, "start": m.start(), "end": m.end()}
+            for m in re.finditer("Maria", t)
+        ]
+        for t in texts
+    ]
+    res = client.post("/extract", json={"text": " ".join(words)})
+    assert len(res.json()["entities"]) == 3
 
 
 @pytest.mark.parametrize(

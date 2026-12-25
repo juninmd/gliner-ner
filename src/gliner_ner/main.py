@@ -1,6 +1,7 @@
 import math
 import os
 import re
+from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -215,17 +216,24 @@ def _run_batch(
             batch_size=INFERENCE_BATCH_SIZE,
         )
     )
-    results = []
-    for item in windows:
-        # Overlapping windows can find the same span twice: keep the best score.
-        best: dict[tuple[int, int, str], dict] = {}
-        for offset, _ in item:
-            for e in next(raw):
-                key = (e["start"] + offset, e["end"] + offset, e["label"])
-                if key not in best or e["score"] > best[key]["score"]:
-                    best[key] = {**e, "start": key[0], "end": key[1]}
-        results.append(_entities(sorted(best.values(), key=lambda e: (e["start"], e["end"]))))
-    return results
+    return [_entities(_merge(text, item, raw)) for text, item in zip(texts, windows, strict=True)]
+
+
+def _merge(text: str, windows: list[tuple[int, str]], raw: Iterator[list[dict]]) -> list[dict]:
+    """Join the windows of one text into non-overlapping spans, as GLiNER returns for one text."""
+    found = []
+    for offset, piece in windows:
+        stop = offset + len(piece)
+        for e in next(raw):
+            start, end = e["start"] + offset, e["end"] + offset
+            # A span on a cut edge may be half an entity that the next window reads whole.
+            cut = (start == offset > 0) or (end == stop < len(text))
+            found.append((cut, -e["score"], {**e, "start": start, "end": end}))
+    kept: list[dict] = []
+    for _, _, e in sorted(found, key=lambda f: f[:2]):
+        if all(e["end"] <= k["start"] or e["start"] >= k["end"] for k in kept):
+            kept.append(e)
+    return sorted(kept, key=lambda e: e["start"])
 
 
 @app.get("/health")
