@@ -5,7 +5,7 @@ gliner-ner: a zero-shot named-entity extraction HTTP service on GLiNER and FastA
 ## Stack
 - Python >= 3.12, FastAPI, Uvicorn, Pydantic, GLiNER (default model `urchade/gliner_multi-v2.1`), PyTorch (CPU wheels from the `pytorch-cpu` index)
 - `uv` for dependencies (`pyproject.toml`, `uv.lock`), Ruff for lint, pytest for tests
-- Docker image on `python:3.12-slim`
+- Docker image on `python:3.13-slim`
 
 ## Commands
 - Install: `uv sync`
