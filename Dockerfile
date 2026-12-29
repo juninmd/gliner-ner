@@ -1,5 +1,5 @@
 # Build stage: uv resolves and installs the locked deps into /app/.venv.
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 
 WORKDIR /app
 RUN pip install --no-cache-dir uv
@@ -10,7 +10,7 @@ RUN uv sync --frozen --no-dev --no-editable --no-cache
 COPY src/ src/
 
 # Runtime: only the virtualenv and the source, without uv or its cache.
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 WORKDIR /app
 ENV PYTHONPATH=/app/src \
